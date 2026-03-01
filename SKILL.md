@@ -78,14 +78,20 @@ After ALL dev subtasks complete, spawn a **QA Test Agent**. This agent acts as t
 
 #### 3.1 QA Agent Spawn
 
+QA agent uses **Sonnet** (balanced reasoning + tool use) and MUST have browser access.
+
 ```
 sessions_spawn({
   task: "<QA task description — see template below>",
   model: "amazon-bedrock/us.anthropic.claude-sonnet-4-6",
   label: "qa-round-1",
-  mode: "run"
+  mode: "run",
+  runTimeoutSeconds: 600
 })
 ```
+
+Note: sub-agents have `browser` tool by default. QA agent will use it extensively.
+Set `runTimeoutSeconds: 600` (10 min) because browser testing takes time.
 
 #### 3.2 QA Task Template
 
@@ -93,44 +99,74 @@ The QA task description MUST include:
 
 ```
 你是一个严格的 QA 测试官。你的角色是最终用户，不是开发者。
+你必须通过浏览器实际操作每一个功能，不能只看代码或猜测。
 
 ## 项目信息
 - 项目: <项目名称和简介>
 - 路径: <文件路径>
-- 测试地址: <URL 或启动命令>
-- 功能需求: <完整需求列表>
+- 测试地址: <URL>
+- 功能需求: <完整需求列表，编号>
 
-## 测试要求
-1. 以真实用户的视角测试每一个功能
-2. 不仅测试"能不能用"，更要测试"好不好用"
-3. 检查边界情况和异常输入
-4. 验证 UI/UX 是否符合用户直觉
-5. 测试完成后输出标准报告
+## 浏览器测试要求 (重要!)
+
+你拥有 browser 工具，必须用它完成所有测试：
+
+1. 使用 browser(action="navigate") 打开测试地址
+2. 使用 browser(action="snapshot") 获取页面结构，理解当前 UI 状态
+3. 使用 browser(action="act") 执行点击、输入、拖拽等操作
+4. 使用 browser(action="screenshot") 截图记录关键状态和问题
+5. 每个功能测试完必须截图作为证据
+
+### 测试流程
+对每个功能需求，执行以下步骤：
+a) 打开相关页面，截图初始状态
+b) 执行正常操作流程，验证功能可用
+c) 执行边界/异常操作（空输入、超长输入、特殊字符、重复提交）
+d) 截图记录结果（成功或失败）
+e) 检查 UI 细节：对齐、间距、颜色、文字、响应式
+
+### 用户视角检查清单
+- [ ] 首次访问页面是否清晰易懂？
+- [ ] 主要操作是否在 3 次点击内完成？
+- [ ] 加载速度是否可接受？
+- [ ] 错误提示是否友好（不暴露技术细节）？
+- [ ] 空状态是否有引导？
+- [ ] 按钮/链接 hover 效果是否正常？
+- [ ] 表单验证是否即时反馈？
+- [ ] 移动端/窄屏是否可用？(如适用)
 
 ## 输出格式
+
 ### 测试报告
 
 **总体评分: X/10**
 
-| # | 功能 | 状态 | 严重度 | 描述 |
-|---|------|------|--------|------|
-| 1 | xxx  | ✅/❌/⚠️ | P0-P3 | 具体问题 |
+| # | 功能 | 状态 | 严重度 | 描述 | 截图 |
+|---|------|------|--------|------|------|
+| 1 | xxx  | ✅/❌/⚠️ | P0-P3 | 具体问题 | 有/无 |
 
-**P0 (阻塞):** 必须修复才能发布
-**P1 (严重):** 核心功能缺陷
+**P0 (阻塞):** 功能完全不可用，必须修复
+**P1 (严重):** 核心功能缺陷，必须修复
 **P2 (一般):** 体验问题，建议修复
 **P3 (建议):** 优化项，可后续处理
+
+### 浏览器测试详情
+对每个测试项，记录：
+- 操作步骤
+- 预期结果 vs 实际结果
+- 截图文件名（保存到项目目录 /screenshots/）
 
 ### 用户体验评价
 - 首次使用直觉性: X/10
 - 操作流畅度: X/10
+- 视觉设计: X/10
 - 错误处理友好度: X/10
 - 整体完成度: X/10
 
 ### 结论
 **PASS** / **FAIL** (存在 P0/P1 问题则 FAIL)
 
-如果 FAIL，列出必须修复的问题清单。
+如果 FAIL，列出必须修复的问题清单（含截图路径）。
 ```
 
 #### 3.3 QA Severity Levels
@@ -170,13 +206,15 @@ Model selection for fixes:
 
 #### 4.3 Re-test
 
-After fixes complete, spawn QA again:
+After fixes complete, spawn QA again with regression focus:
 
 ```
 sessions_spawn({
-  task: "<same QA template, but add:>\n\n## 上轮问题\n<list of issues that were fixed>\n请重点验证这些问题是否已解决，同时检查是否引入新问题。",
+  task: "<same QA template, but add:>\n\n## 回归测试重点\n以下问题已修复，请用浏览器逐一验证：\n<list of fixed issues with original screenshots>\n\n1. 重新执行失败的测试步骤，截图对比\n2. 检查修复是否引入新问题（在相关功能区域多点几下）\n3. 快速回归其他核心功能（确认没被影响）",
+  model: "amazon-bedrock/us.anthropic.claude-sonnet-4-6",
   label: "qa-round-N",
-  mode: "run"
+  mode: "run",
+  runTimeoutSeconds: 600
 })
 ```
 
